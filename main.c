@@ -11,6 +11,9 @@ static uint16_t frame_buf_b[MATRIX_WIDTH * MATRIX_HEIGHT * 3];
 static uint16_t *display_buf = frame_buf_a;  // used by display_routine()
 static uint16_t *tmp_buf = frame_buf_b;      // used by painter_cb()
 
+// Linearized framebuffer in core1 render order: {R_lo, G_lo, B_lo, R_hi, G_hi, B_hi} per pixel
+static uint16_t linear_fb[(32 * 2) * 128 * 3];  // 2x32 lines * 128 pixels * 3 channels
+
 #define STATIC_COLORS_DEMO (0U)
 #define GIF_FILE_DEMO (1U)
 
@@ -78,34 +81,19 @@ static void core1_entry() {
     
     while (1) {
         mutex_enter_blocking(&frame_buff_mtx);
-        uint16_t *fb = display_buf;
 
         dp3364_vsync();
+        uint16_t *linear = linear_fb;
+        
         for (uint line = 0; line < 32; line++) {
-            for (uint col = 0; col < 16; col++) { // column within driver chip
-                for (uint ch = 1; ch <= CHAINED_DP3364_NUM; ch++) { // throughout each driver chip
-                    uint8_t x = ((ch - 1) * 16) + col;   // global X (0..127)
+            // Linear sequential read through pre-organized pixels
+            for (uint x = 0; x < MATRIX_WIDTH; x++) {
+                uint16_t rgb_lo[3] = { linear[0], linear[1], linear[2] };
+                uint16_t rgb_hi[3] = { linear[3], linear[4], linear[5] };
+                bool latch = ((x + 1) % CHAINED_DP3364_NUM) == 0;  // Latch after each driver chip
 
-                    // low half
-                    size_t idx_lo = (line * MATRIX_WIDTH + x) * 3;
-                    uint16_t rgb_lo[3] = {
-                        fb[idx_lo + 0],
-                        fb[idx_lo + 1],
-                        fb[idx_lo + 2]
-                    };
-
-                    // high half
-                    size_t idx_hi = ((line + 32) * MATRIX_WIDTH + x) * 3;
-                    uint16_t rgb_hi[3] = {
-                        fb[idx_hi + 0],
-                        fb[idx_hi + 1],
-                        fb[idx_hi + 2]
-                    };
-                    
-                    bool latch = ch == CHAINED_DP3364_NUM;
-
-                    dp3364_panel_draw(rgb_lo, rgb_hi, latch);
-                }
+                dp3364_panel_draw(rgb_lo, rgb_hi, latch);
+                linear += 6;
             }
             led_panel_advance_row(line);
 
@@ -182,6 +170,30 @@ static memfile_t gif_mem = {
         }
     }
 #endif // DEMO_TYPE == GIF_FILE_DEMO
+
+    // Pre-linearize the framebuffer for fast sequential core1 access
+    uint16_t *linear = linear_fb;
+    for (uint line = 0; line < 32; line++) {
+        for (uint col = 0; col < 16; col++) { // column within driver chip
+            for (uint ch = 1; ch <= CHAINED_DP3364_NUM; ch++) { // throughout each driver chip
+                uint8_t x = ((ch - 1) * 16) + col;   // global X (0..127)
+
+                // low half (line)
+                size_t idx_lo = (line * MATRIX_WIDTH + x) * 3;
+                linear[0] = display_buf[idx_lo + 0];
+                linear[1] = display_buf[idx_lo + 1];
+                linear[2] = display_buf[idx_lo + 2];
+
+                // high half (line + 32)
+                size_t idx_hi = ((line + 32) * MATRIX_WIDTH + x) * 3;
+                linear[3] = display_buf[idx_hi + 0];
+                linear[4] = display_buf[idx_hi + 1];
+                linear[5] = display_buf[idx_hi + 2];
+
+                linear += 6;
+            }
+        }
+    }
     
     static uint32_t core1_stack[256];
     multicore_launch_core1_with_stack(core1_entry, core1_stack, 1024);
