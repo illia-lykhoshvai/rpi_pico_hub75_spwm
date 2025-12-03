@@ -11,6 +11,14 @@ static uint16_t frame_buf_b[MATRIX_WIDTH * MATRIX_HEIGHT * 3];
 static uint16_t *display_buf = frame_buf_a;  // used by display_routine()
 static uint16_t *tmp_buf = frame_buf_b;      // used by painter_cb()
 
+// Pre-computed render sequence: {idx_lo, idx_hi, latch_flag}
+typedef struct {
+    uint16_t idx_lo;
+    uint16_t idx_hi;
+    bool latch;
+} render_entry_t;
+static render_entry_t render_table[32 * 128];  // 32 lines * 128 pixels
+
 #define STATIC_COLORS_DEMO (0U)
 #define GIF_FILE_DEMO (1U)
 
@@ -81,31 +89,25 @@ static void core1_entry() {
         uint16_t *fb = display_buf;
 
         dp3364_vsync();
+        render_entry_t *entry = render_table;
+        
         for (uint line = 0; line < 32; line++) {
-            for (uint col = 0; col < 16; col++) { // column within driver chip
-                for (uint ch = 1; ch <= CHAINED_DP3364_NUM; ch++) { // throughout each driver chip
-                    uint8_t x = ((ch - 1) * 16) + col;   // global X (0..127)
+            for (uint x = 0; x < MATRIX_WIDTH; x++) {
+                // Look up pre-computed indices and latch signal
+                uint16_t rgb_lo[3] = {
+                    fb[entry->idx_lo + 0],
+                    fb[entry->idx_lo + 1],
+                    fb[entry->idx_lo + 2]
+                };
 
-                    // low half
-                    size_t idx_lo = (line * MATRIX_WIDTH + x) * 3;
-                    uint16_t rgb_lo[3] = {
-                        fb[idx_lo + 0],
-                        fb[idx_lo + 1],
-                        fb[idx_lo + 2]
-                    };
+                uint16_t rgb_hi[3] = {
+                    fb[entry->idx_hi + 0],
+                    fb[entry->idx_hi + 1],
+                    fb[entry->idx_hi + 2]
+                };
 
-                    // high half
-                    size_t idx_hi = ((line + 32) * MATRIX_WIDTH + x) * 3;
-                    uint16_t rgb_hi[3] = {
-                        fb[idx_hi + 0],
-                        fb[idx_hi + 1],
-                        fb[idx_hi + 2]
-                    };
-                    
-                    bool latch = ch == CHAINED_DP3364_NUM;
-
-                    dp3364_panel_draw(rgb_lo, rgb_hi, latch);
-                }
+                dp3364_panel_draw(rgb_lo, rgb_hi, entry->latch);
+                entry++;
             }
             led_panel_advance_row(line);
 
@@ -183,8 +185,23 @@ static memfile_t gif_mem = {
     }
 #endif // DEMO_TYPE == GIF_FILE_DEMO
     
+    // Pre-compute render table on core0
+    render_entry_t *entry = render_table;
+    for (uint line = 0; line < 32; line++) {
+        for (uint col = 0; col < 16; col++) { // column within driver chip
+            for (uint ch = 1; ch <= CHAINED_DP3364_NUM; ch++) { // throughout each driver chip
+                uint8_t x = (col * CHAINED_DP3364_NUM) + (ch - 1);   // global X (0..127)
+
+                entry->idx_lo = (line * MATRIX_WIDTH + x) * 3;
+                entry->idx_hi = ((line + 32) * MATRIX_WIDTH + x) * 3;
+                entry->latch = (ch == CHAINED_DP3364_NUM);
+                entry++;
+            }
+        }
+    }
+    
     static uint32_t core1_stack[256];
-    multicore_launch_core1_with_stack(core1_entry, core1_stack, 1024);
+    multicore_launch_core1_with_stack(core1_entry, core1_stack, sizeof(core1_stack));
 
     while (1) {
 #if DEMO_TYPE == GIF_FILE_DEMO
