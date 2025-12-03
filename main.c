@@ -22,7 +22,7 @@ static render_entry_t render_table[32 * 128];  // 32 lines * 128 pixels
 #define STATIC_COLORS_DEMO (0U)
 #define GIF_FILE_DEMO (1U)
 
-#define DEMO_TYPE STATIC_COLORS_DEMO
+#define DEMO_TYPE GIF_FILE_DEMO
 
 #if DEMO_TYPE == GIF_FILE_DEMO
 #include "minigif.h"
@@ -126,7 +126,7 @@ static uint32_t get_time_ms() {
 }
 
 int main() {
-    set_sys_clock_hz(240 * MHZ, true);
+    set_sys_clock_hz(266 * MHZ, true);
     stdio_init_all();
 
     // init pins 0..13 as outputs
@@ -190,7 +190,8 @@ static memfile_t gif_mem = {
     for (uint line = 0; line < 32; line++) {
         for (uint col = 0; col < 16; col++) { // column within driver chip
             for (uint ch = 1; ch <= CHAINED_DP3364_NUM; ch++) { // throughout each driver chip
-                uint8_t x = (col * CHAINED_DP3364_NUM) + (ch - 1);   // global X (0..127)
+                // uint8_t x = (col * CHAINED_DP3364_NUM) + (ch - 1);   // global X (0..127)
+                uint8_t x = ((ch - 1) * 15) + col;   // global X (0..127)
 
                 entry->idx_lo = (line * MATRIX_WIDTH + x) * 3;
                 entry->idx_hi = ((line + 32) * MATRIX_WIDTH + x) * 3;

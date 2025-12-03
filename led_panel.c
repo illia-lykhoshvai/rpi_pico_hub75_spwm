@@ -101,28 +101,6 @@ void dp3364_init(void)
     }
 }
 
-// val + 1 clock (last bit of val) of LE high
-void dp3364_panel_draw(uint16_t rgb_lo[3], uint16_t rgb_hi[3], bool latch)
-{
-    uint16_t mask = 1 << 15;
-    while (mask) {
-        uint32_t pin_mask = 0;
-        if (rgb_hi[0] & mask) pin_mask |= (1 << PIN_R2);
-        if (rgb_hi[1] & mask) pin_mask |= (1 << PIN_G2);
-        if (rgb_hi[2] & mask) pin_mask |= (1 << PIN_B2);
-        if (rgb_lo[0] & mask) pin_mask |= (1 << PIN_R1);
-        if (rgb_lo[1] & mask) pin_mask |= (1 << PIN_G1);
-        if (rgb_lo[2] & mask) pin_mask |= (1 << PIN_B1);
-        if (latch && (mask == 1)) pin_mask |= (1 << PIN_LE);
-
-        gpio_put_masked(PIN_MASK_COLORS | (1 << PIN_LE), pin_mask);
-        clock_pulse();
-        gpio_clr_mask(PIN_MASK_COLORS | (1 << PIN_LE));
-
-        mask >>= 1;
-    }
-}
-
 // row != 0 ? ROW high during 4 CLK pulses : 12 CLK pulses 
 static inline void dp3364_change_row(uint row)
 {
