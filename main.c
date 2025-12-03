@@ -14,7 +14,7 @@ static uint16_t *tmp_buf = frame_buf_b;      // used by painter_cb()
 #define STATIC_COLORS_DEMO (0U)
 #define GIF_FILE_DEMO (1U)
 
-#define DEMO_TYPE STATIC_COLORS_DEMO
+#define DEMO_TYPE GIF_FILE_DEMO
 
 #if DEMO_TYPE == GIF_FILE_DEMO
 #include "minigif.h"
@@ -124,7 +124,7 @@ static uint32_t get_time_ms() {
 }
 
 int main() {
-    set_sys_clock_hz(240 * MHZ, true);
+    set_sys_clock_hz(266 * MHZ, true);
     stdio_init_all();
 
     // init pins 0..13 as outputs

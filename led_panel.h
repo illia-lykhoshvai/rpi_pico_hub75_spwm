@@ -41,7 +41,35 @@ void dp3364_write_reg(uint8_t reg, uint8_t val, bool latch);
 
 // High-level functions
 void dp3364_init(void);
-void dp3364_panel_draw(uint16_t rgb_lo[3], uint16_t rgb_hi[3], bool latch);
 void led_panel_advance_row(uint line);
+static inline void dp3364_panel_draw(uint16_t rgb_lo[3], uint16_t rgb_hi[3], bool latch)
+{ // val + 1 clock (last bit of val) of LE high
+    const uint32_t R1 = 1u << PIN_R1;
+    const uint32_t G1 = 1u << PIN_G1;
+    const uint32_t B1 = 1u << PIN_B1;
+    const uint32_t R2 = 1u << PIN_R2;
+    const uint32_t G2 = 1u << PIN_G2;
+    const uint32_t B2 = 1u << PIN_B2;
+    const uint32_t LE  = 1u << PIN_LE;
+    const uint32_t ALL = R1 | G1 | B1 | R2 | G2 | B2 | LE;
+
+    uint16_t mask = 1 << 15;
+    while (mask) {
+        uint32_t pin_mask = 0;
+        if (rgb_hi[0] & mask) pin_mask |= R2;
+        if (rgb_hi[1] & mask) pin_mask |= G2;
+        if (rgb_hi[2] & mask) pin_mask |= B2;
+        if (rgb_lo[0] & mask) pin_mask |= R1;
+        if (rgb_lo[1] & mask) pin_mask |= G1;
+        if (rgb_lo[2] & mask) pin_mask |= B1;
+        if (latch && (mask == 1)) pin_mask |= LE;
+
+        gpio_put_masked(ALL, pin_mask);
+        clock_pulse();
+        gpio_clr_mask(ALL);
+
+        mask >>= 1;
+    }
+}
 
 #endif // LED_PANEL_H

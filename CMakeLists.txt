@@ -66,5 +66,7 @@ target_compile_definitions(pico_dp3364 PRIVATE
         MATRIX_HEIGHT=64
 )
 
+target_compile_options(pico_dp3364 PUBLIC -Ofast)
+
 pico_add_extra_outputs(pico_dp3364)
 
